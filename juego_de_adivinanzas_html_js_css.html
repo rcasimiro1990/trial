@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juego de Adivinanzas · 8–10 años</title>
+  <style>
+    :root{
+      --bg:#f7fafc;           /* fondo claro */
+      --card:#ffffff;          /* tarjetas */
+      --ink:#1a202c;           /* texto principal */
+      --muted:#4a5568;         /* texto secundario */
+      --brand:#2563eb;         /* azul botón */
+      --brand-2:#16a34a;       /* verde éxito */
+      --warn:#ef4444;          /* rojo error */
+      --soft:#e2e8f0;          /* bordes suaves */
+      --focus:#93c5fd;         /* foco accesible */
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,'Helvetica Neue',Arial,'Noto Sans',sans-serif;color:var(--ink);background:linear-gradient(180deg,#f0f7ff 0,#f7fafc 60%)}
+    .wrap{max-width:900px;margin:0 auto;padding:24px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    h1{font-size:clamp(1.2rem,2.8vw,1.8rem);margin:0}
+    .stats{display:flex;gap:12px;flex-wrap:wrap}
+    .pill{background:var(--card);border:1px solid var(--soft);border-radius:999px;padding:8px 12px;font-weight:600}
+    .card{background:var(--card);border:1px solid var(--soft);border-radius:16px;padding:20px;box-shadow:0 8px 24px rgba(2,6,23,.06)}
+    .riddle{font-size:clamp(1.05rem,2.5vw,1.25rem);line-height:1.6}
+    .inputRow{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:16px}
+    input[type="text"]{font-size:1.05rem;padding:12px 14px;border-radius:12px;border:1.5px solid var(--soft);outline:none}
+    input[type="text"]:focus{border-color:var(--focus);box-shadow:0 0 0 3px rgba(147,197,253,.35)}
+    button{cursor:pointer;border:0;border-radius:12px;font-weight:700;padding:12px 16px}
+    .btn-primary{background:var(--brand);color:white}
+    .btn-ghost{background:transparent;border:1.5px solid var(--soft)}
+    .btn-primary:disabled,.btn-ghost:disabled{opacity:.6;cursor:not-allowed}
+    .feedback{min-height:28px;margin-top:8px;font-weight:700}
+    .ok{color:var(--brand-2)}
+    .bad{color:var(--warn)}
+    .progress{height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:14px}
+    .bar{height:100%;width:0;background:linear-gradient(90deg,var(--brand),#22c55e);transition:width .35s ease}
+    .footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:18px}
+    .summary{margin-top:22px}
+    table{width:100%;border-collapse:collapse;font-size:.98rem}
+    th,td{padding:10px;border-bottom:1px solid var(--soft);text-align:left}
+    th{background:#f8fafc}
+    .hint{color:var(--muted);font-size:.92rem}
+    .tag{display:inline-block;background:#eef2ff;color:#3730a3;font-weight:700;border-radius:999px;padding:4px 10px;font-size:.75rem;margin-left:8px}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Juego de Adivinanzas <span class="tag">10 preguntas</span></h1>
+      <div class="stats">
+        <div class="pill" id="score">Aciertos: 0</div>
+        <div class="pill" id="qpos">Adivinanza: 0 / 10</div>
+      </div>
+    </header>
+
+    <div class="card">
+      <p id="intro" class="hint" aria-live="polite">Pulsa <strong>Jugar</strong> para comenzar. Escribe una sola palabra como respuesta. No se penaliza el fallo.</p>
+      <div id="game" hidden>
+        <div class="riddle" id="riddleText">—</div>
+        <div class="progress" aria-hidden="true"><div class="bar" id="bar"></div></div>
+        <label for="answer" class="sr-only">Escribe tu respuesta</label>
+        <div class="inputRow">
+          <input type="text" id="answer" placeholder="Escribe tu respuesta aquí…" autocomplete="off" inputmode="latin-name" />
+          <button id="checkBtn" class="btn-ghost" title="Comprobar">Comprobar</button>
+        </div>
+        <div id="feedback" class="feedback" aria-live="polite"></div>
+        <div class="footer">
+          <button id="startBtn" class="btn-primary" title="Jugar">Jugar</button>
+          <span class="hint">Consejo: no importa mayúsculas/acentos. Se avanza automáticamente tras comprobar.</span>
+        </div>
+      </div>
+      <div id="end" hidden>
+        <h2>¡Juego finalizado!</h2>
+        <p id="finalMsg" class="riddle"></p>
+        <div class="summary">
+          <h3>Resumen de respuestas</h3>
+          <div class="hint">Compara lo que escribiste con la solución.</div>
+          <div id="tableWrap"></div>
+        </div>
+        <div class="footer">
+          <button id="restartBtn" class="btn-primary">Jugar de nuevo</button>
+          <button id="showOnlyErrorsBtn" class="btn-ghost">Mostrar solo errores</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Adivinanzas (preguntas y respuestas). Respuestas: una palabra; se permiten sinónimos comunes.
+    const RIDDLES = [
+      {
+        q: "Blanca por dentro, verde por fuera. Si quieres que te lo diga, espera.",
+        a: ["pera"]
+      },
+      {
+        q: "Oro parece, plata no es. Quien no lo adivine, bien tonto es.",
+        a: ["platano","plátano","banano","banana"]
+      },
+      {
+        q: "Tiene agujas y no cose.",
+        a: ["reloj"]
+      },
+      {
+        q: "¿Qué tiene hojas y no es árbol?",
+        a: ["libro"]
+      },
+      {
+        q: "Tiene dientes y no come.",
+        a: ["peine"]
+      },
+      {
+        q: "¿Qué sube y baja pero siempre está en el mismo lugar?",
+        a: ["escalera"]
+      },
+      {
+        q: "Si me nombras, desaparezco.",
+        a: ["silencio"]
+      },
+      {
+        q: "¿Qué palabra se escribe incorrectamente en el diccionario?",
+        a: ["incorrectamente","incorrectamente."]
+      },
+      {
+        q: "Cae al agua y no se moja.",
+        a: ["sombra"]
+      },
+      {
+        q: "Cuanto más grande es, menos se ve.",
+        a: ["oscuridad","la oscuridad"]
+      }
+    ];
+
+    // Utilidades
+    const byId = id => document.getElementById(id);
+    const rText = byId('riddleText');
+    const scoreEl = byId('score');
+    const qposEl = byId('qpos');
+    const bar = byId('bar');
+    const input = byId('answer');
+    const checkBtn = byId('checkBtn');
+    const startBtn = byId('startBtn');
+    const restartBtn = byId('restartBtn');
+    const showOnlyErrorsBtn = byId('showOnlyErrorsBtn');
+    const feedback = byId('feedback');
+    const intro = byId('intro');
+    const game = byId('game');
+    const end = byId('end');
+    const finalMsg = byId('finalMsg');
+    const tableWrap = byId('tableWrap');
+
+    // Estado del juego
+    let order = [...Array(RIDDLES.length).keys()];
+    let idx = 0; // índice dentro de 'order'
+    let score = 0;
+    let history = []; // {q, user, correct}
+    let autoAdvanceTimer = null;
+
+    function normalize(str){
+      return (str||"")
+        .toString()
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{Diacritic}+/gu,'')
+        .replace(/[^a-záéíóúñü\s]/gi,'')
+        .replace(/\s+/g,' ');
+    }
+
+    function shuffle(arr){
+      for(let i=arr.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));
+        [arr[i],arr[j]]=[arr[j],arr[i]];
+      }
+      return arr;
+    }
+
+    function setProgress(){
+      const p = (idx / RIDDLES.length) * 100;
+      bar.style.width = p + '%';
+      qposEl.textContent = `Adivinanza: ${Math.min(idx,RIDDLES.length)} / ${RIDDLES.length}`;
+      scoreEl.textContent = `Aciertos: ${score}`;
+    }
+
+    function showRiddle(){
+      const current = RIDDLES[order[idx]];
+      rText.textContent = current.q;
+      input.value = '';
+      input.focus();
+      feedback.textContent = '';
+      setProgress();
+    }
+
+    function startGame(){
+      // Reiniciar estado
+      order = shuffle([...Array(RIDDLES.length).keys()]);
+      idx = 0; score = 0; history = [];
+      intro.hidden = true;
+      end.hidden = true;
+      game.hidden = false;
+      startBtn.disabled = true; // evitar reinicios accidentales
+      checkBtn.disabled = false;
+      setProgress();
+      showRiddle();
+    }
+
+    function finishGame(){
+      game.hidden = true;
+      end.hidden = false;
+      startBtn.disabled = false; // permitir nueva partida
+
+      const resultText = score === RIDDLES.length
+        ? '¡Perfecto! Adivinaste todas las respuestas. 🏆'
+        : score >= 7
+          ? `¡Muy bien! Lograste ${score} de ${RIDDLES.length}.`
+          : `¡Buen intento! Aciertos: ${score} de ${RIDDLES.length}. Sigue practicando.`;
+      finalMsg.textContent = resultText;
+
+      renderTable(history);
+    }
+
+    function renderTable(rows, onlyErrors=false){
+      const visible = onlyErrors ? rows.filter(r=>!r.correct) : rows;
+      if(!visible.length){
+        tableWrap.innerHTML = '<p class="hint">No hay errores que mostrar. ¡Excelente!</p>';
+        return;
+      }
+      const thead = `<thead><tr><th>#</th><th>Adivinanza</th><th>Tu respuesta</th><th>Correcta</th><th>Resultado</th></tr></thead>`;
+      const tbody = visible.map((r,i)=>{
+        const shortQ = r.q.length>70 ? r.q.slice(0,67)+'…' : r.q;
+        return `<tr><td>${i+1}</td><td>${shortQ}</td><td>${r.user||'<em>(vacío)</em>'}</td><td>${r.correctAns}</td><td>${r.correct? '✅':'❌'}</td></tr>`
+      }).join('');
+      tableWrap.innerHTML = `<div class="card" style="padding:0;border:none;box-shadow:none"><table>${thead}<tbody>${tbody}</tbody></table></div>`;
+    }
+
+    function checkAnswer(){
+      if(autoAdvanceTimer){
+        clearTimeout(autoAdvanceTimer); autoAdvanceTimer = null;
+      }
+      const current = RIDDLES[order[idx]];
+      const userRaw = input.value;
+      const user = normalize(userRaw);
+      if(!user){
+        feedback.textContent = 'Escribe una respuesta antes de comprobar.';
+        feedback.className = 'feedback';
+        input.focus();
+        return;
+      }
+      const solutions = current.a.map(normalize);
+      const isCorrect = solutions.includes(user);
+      if(isCorrect){
+        score++;
+        feedback.textContent = '¡Correcto!';
+        feedback.className = 'feedback ok';
+      }else{
+        feedback.innerHTML = `Incorrecto. La respuesta era <strong>${current.a[0]}</strong>.`;
+        feedback.className = 'feedback bad';
+      }
+
+      history.push({ q: current.q, user: userRaw.trim(), correct: isCorrect, correctAns: current.a[0] });
+      scoreEl.textContent = `Aciertos: ${score}`;
+
+      // avanzar
+      idx++;
+      setProgress();
+      checkBtn.disabled = true; // evitar dobles clics
+
+      autoAdvanceTimer = setTimeout(()=>{
+        if(idx >= RIDDLES.length){
+          finishGame();
+        }else{
+          showRiddle();
+          checkBtn.disabled = false;
+        }
+      }, 1100);
+    }
+
+    // Eventos
+    startBtn.addEventListener('click', startGame);
+    checkBtn.addEventListener('click', checkAnswer);
+    input.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter' && !checkBtn.disabled){
+        checkAnswer();
+      }
+    });
+
+    restartBtn?.addEventListener('click', ()=>{
+      tableWrap.innerHTML = '';
+      finalMsg.textContent = '';
+      intro.hidden = false; // mostrar breve instrucción
+      startGame();
+    });
+
+    showOnlyErrorsBtn?.addEventListener('click', ()=>{
+      renderTable(history, true);
+    });
+
+    // Arranque accesible: mostrar contenedor del juego para que los botones existan
+    game.hidden = false;
+  </script>
+</body>
+</html>
